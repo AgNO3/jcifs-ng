@@ -21,6 +21,8 @@ package jcifs.context;
 import java.net.MalformedURLException;
 import java.net.URLStreamHandler;
 
+import javax.net.SocketFactory;
+
 import jcifs.BufferCache;
 import jcifs.CIFSException;
 import jcifs.Configuration;
@@ -56,6 +58,7 @@ public class BaseContext extends AbstractCIFSContext {
     private final NameServiceClient nameServiceClient;
     private final BufferCache bufferCache;
     private final SmbTransportPool transportPool;
+    private final SocketFactory socketFactory;
     private final CredentialsInternal defaultCredentials;
 
 
@@ -67,7 +70,22 @@ public class BaseContext extends AbstractCIFSContext {
      * 
      */
     public BaseContext ( Configuration config ) {
+        this(config, SocketFactory.getDefault());
+    }
+
+
+    /**
+     * Construct a context
+     * 
+     * @param config
+     *            configuration for the context
+     * @param socketFactory
+     *            factory creating the sockets of the SMB transports, e.g. to set socket options
+     * 
+     */
+    public BaseContext ( Configuration config, SocketFactory socketFactory ) {
         this.config = config;
+        this.socketFactory = socketFactory;
         this.dfs = new DfsImpl(this);
         this.sidResolver = new SIDCacheImpl(this);
         this.urlHandler = new Handler(this);
@@ -123,6 +141,12 @@ public class BaseContext extends AbstractCIFSContext {
     @Override
     public SmbTransportPool getTransportPool () {
         return this.transportPool;
+    }
+
+
+    @Override
+    public SocketFactory getSocketFactory () {
+        return this.socketFactory;
     }
 
 

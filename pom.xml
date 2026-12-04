@@ -218,7 +218,7 @@
 							<method>void setFileTimes(long, long, long)</method>
 						</difference>
 						<difference>
-							<className>jcifs/Configuration</className>
+							<className>jcifs/CIFSContext</className>
 							<differenceType>7012</differenceType>
 							<method>javax.net.SocketFactory getSocketFactory()</method>
 						</difference>
