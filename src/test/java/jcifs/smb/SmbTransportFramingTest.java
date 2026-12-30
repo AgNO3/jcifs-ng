@@ -18,21 +18,29 @@
 package jcifs.smb;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.fail;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
+import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
+import java.util.concurrent.Semaphore;
 
 import org.junit.Test;
 
 import jcifs.CIFSContext;
 import jcifs.Configuration;
 import jcifs.internal.SmbNegotiationResponse;
+import jcifs.internal.smb1.com.SmbComReadAndX;
+import jcifs.internal.smb1.com.SmbComReadAndXResponse;
+import jcifs.internal.smb2.Smb2Constants;
+import jcifs.internal.smb2.Smb2EchoRequest;
 import jcifs.internal.smb2.Smb2EchoResponse;
+import jcifs.internal.smb2.Smb2SigningDigest;
 import jcifs.util.Encdec;
 
 /** Exercise receive framing with late replies and fragmented socket input. */
@@ -62,17 +70,144 @@ public class SmbTransportFramingTest {
         when(context.getConfig()).thenReturn(config);
         SmbTransportImpl transport = new SmbTransportImpl(context, null, 445, null, 0, false) {
             @Override
+            public boolean isDisconnected () {
+                return false;
+            }
+
+            @Override
             public boolean isSMB2 () {
                 return smb2;
             }
         };
-        Field field = SmbTransportImpl.class.getDeclaredField("in");
+        Field field = SmbTransportImpl.class.getDeclaredField("smb2");
+        field.setAccessible(true);
+        field.setBoolean(transport, smb2);
+        field = SmbTransportImpl.class.getDeclaredField("in");
         field.setAccessible(true);
         field.set(transport, input);
         field = SmbTransportImpl.class.getDeclaredField("negotiated");
         field.setAccessible(true);
         field.set(transport, mock(SmbNegotiationResponse.class));
         return transport;
+    }
+
+    private static Semaphore permits ( SmbTransportImpl transport ) throws Exception {
+        Field field = SmbTransportImpl.class.getDeclaredField("credits");
+        field.setAccessible(true);
+        Semaphore result = (Semaphore) field.get(transport);
+        result.drainPermits();
+        return result;
+    }
+
+    private static void abandon ( SmbTransportImpl transport, long mid, Smb2SigningDigest digest ) {
+        Configuration config = transport.getContext().getConfig();
+        Smb2EchoRequest request = new Smb2EchoRequest(config);
+        request.setDigest(digest);
+        Smb2EchoResponse response = new Smb2EchoResponse(config);
+        response.setMid(mid);
+        transport.unregisterResponses(request, response);
+    }
+
+    @Test
+    public void lateCompoundReturnsEachGrantOnce () throws Exception {
+        byte[] compound = frame(152, 10, true);
+        Encdec.enc_uint16le((short) 0x8001, compound, 4 + 14);
+        Encdec.enc_uint32le(72, compound, 4 + 20);
+        System.arraycopy(frame(80, 11, true), 4, compound, 4 + 72, 80);
+        Encdec.enc_uint16le((short) 3, compound, 4 + 72 + 14);
+        ByteArrayInputStream input = new ByteArrayInputStream(compound);
+        try ( SmbTransportImpl t = transport(input, true) ) {
+            Semaphore credits = permits(t);
+            abandon(t, 10, null);
+            abandon(t, 11, null);
+            t.doSkip(t.peekKey());
+            assertEquals(0x8001 + 3, credits.availablePermits());
+            input.reset();
+            t.doSkip(t.peekKey());
+            assertEquals(0x8001 + 3, credits.availablePermits());
+        }
+    }
+
+    @Test
+    public void lateSmb1ReadReturnsOnePermit () throws Exception {
+        ByteArrayInputStream input = new ByteArrayInputStream(frame(80, 10, false));
+        try ( SmbTransportImpl t = transport(input, false) ) {
+            Semaphore credits = permits(t);
+            Configuration config = t.getContext().getConfig();
+            SmbComReadAndXResponse response = new SmbComReadAndXResponse(config);
+            response.setMid(10);
+            t.unregisterResponses(new SmbComReadAndX(config), response);
+            t.doSkip(t.peekKey());
+            input.reset();
+            t.doSkip(t.peekKey());
+            assertEquals(1, credits.availablePermits());
+        }
+    }
+
+    @Test
+    public void discardedSignedReplyMustVerifyBeforeGrantingCredits () throws Exception {
+        Smb2SigningDigest digest = new Smb2SigningDigest(new byte[16], Smb2Constants.SMB2_DIALECT_0210, null);
+        byte[] reply = frame(80, 10, true);
+        Encdec.enc_uint16le((short) 4, reply, 4 + 14);
+        ByteArrayInputStream input = new ByteArrayInputStream(reply);
+        try ( SmbTransportImpl t = transport(input, true) ) {
+            Semaphore credits = permits(t);
+            abandon(t, 10, digest);
+            try {
+                t.doSkip(t.peekKey());
+                fail("Unsigned reply accepted");
+            }
+            catch ( IOException expected ) {
+                assertEquals(0, credits.availablePermits());
+            }
+            digest.sign(reply, 4, 80, null, null);
+            input.reset();
+            t.doSkip(t.peekKey());
+            assertEquals(4, credits.availablePermits());
+        }
+    }
+
+    @Test
+    public void invalidCompoundOffsetCannotConsumeNextFrame () throws Exception {
+        byte[] reply = frame(80, 10, true);
+        Encdec.enc_uint32le(72, reply, 4 + 20);
+        try ( SmbTransportImpl t = transport(new ByteArrayInputStream(reply), true) ) {
+            Semaphore credits = permits(t);
+            abandon(t, 10, null);
+            try {
+                t.doSkip(t.peekKey());
+                fail("Invalid compound offset accepted");
+            }
+            catch ( IOException expected ) {
+                assertEquals(0, credits.availablePermits());
+            }
+        }
+    }
+
+    @Test
+    public void interimGrantSurvivesFinalReplyBeforeWaiterWakes () throws Exception {
+        try ( SmbTransportImpl t = transport(new ByteArrayInputStream(new byte[0]), true) ) {
+            Semaphore credits = permits(t);
+            Configuration config = t.getContext().getConfig();
+            Smb2EchoResponse response = new Smb2EchoResponse(config);
+            byte[] pending = frame(72, 10, true);
+            Encdec.enc_uint32le(NtStatus.NT_STATUS_PENDING, pending, 4 + 8);
+            Encdec.enc_uint16le((short) 5, pending, 4 + 14);
+            Encdec.enc_uint32le(3, pending, 4 + 16);
+            Encdec.enc_uint64le(42, pending, 4 + 32);
+            pending[ 4 + 64 ] = 9;
+            response.decode(pending, 4);
+            t.responseReceived(response);
+            assertEquals(5, credits.availablePermits());
+            byte[] complete = frame(68, 10, true);
+            Encdec.enc_uint32le(3, complete, 4 + 16);
+            Encdec.enc_uint64le(42, complete, 4 + 32);
+            complete[ 4 + 64 ] = 4;
+            response.decode(complete, 4);
+            t.responseReceived(response);
+            t.unregisterResponses(new Smb2EchoRequest(config), response);
+            assertEquals(5, credits.availablePermits());
+        }
     }
 
     private static void assertSkipPreservesNextFrame ( int size, final int skipLimit, boolean smb2 ) throws Exception {
