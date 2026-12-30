@@ -36,18 +36,21 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.invocation.InvocationOnMock;
 import org.mockito.stubbing.Answer;
 
 import jcifs.CIFSContext;
 import jcifs.Configuration;
 import jcifs.SmbConstants;
+import jcifs.internal.smb1.com.SmbComReadAndX;
+import jcifs.internal.smb1.com.SmbComReadAndXResponse;
 import jcifs.internal.smb2.io.Smb2ReadRequest;
 import jcifs.internal.smb2.io.Smb2ReadResponse;
 import jcifs.internal.util.SMBUtil;
 import jcifs.util.transport.Request;
 
-/** Real request encoding, credit accounting and file readers against a fake SMB2 peer. */
+/** File read request sizing and SMB2 credit accounting. */
 public class SmbAdaptiveReadTest {
     private static final int CREDIT = 65536;
     private static final int MIB = 16 * CREDIT;
@@ -181,6 +184,40 @@ public class SmbAdaptiveReadTest {
             when(file.ensureTreeConnected()).thenReturn(tree);
             when(file.openUnshared(anyInt(), anyInt(), anyInt(), anyInt(), anyInt())).thenReturn(handle);
             return file;
+        }
+    }
+
+    @Test
+    public void unsignedSmb1ReadsFitTheResponseDecoder () throws Exception {
+        Configuration config = mock(Configuration.class);
+        when(config.getReceiveBufferSize()).thenReturn(MIB);
+        SmbTreeHandleImpl tree = mock(SmbTreeHandleImpl.class);
+        when(tree.getConfig()).thenReturn(config);
+        when(tree.hasCapability(SmbConstants.CAP_LARGE_READX)).thenReturn(true);
+        SmbFileHandleImpl handle = mock(SmbFileHandleImpl.class);
+        when(handle.isValid()).thenReturn(true);
+        when(handle.acquire()).thenReturn(handle);
+        when(handle.getTree()).thenReturn(tree);
+        SmbFile file = mock(SmbFile.class);
+        when(file.getType()).thenReturn(SmbConstants.TYPE_FILESYSTEM);
+        when(file.ensureTreeConnected()).thenReturn(tree);
+        when(file.openUnshared(anyInt(), anyInt(), anyInt(), anyInt(), anyInt())).thenReturn(handle);
+
+        // The mock returns EOF on the first request from each reader.
+        byte[] buffer = new byte[MIB];
+        try ( SmbFileInputStream stream = new SmbFileInputStream(file);
+              SmbRandomAccessFile random = new SmbRandomAccessFile(file, "r") ) {
+            stream.read(buffer);
+            random.read(buffer);
+        }
+        ArgumentCaptor<SmbComReadAndX> reads = ArgumentCaptor.forClass(SmbComReadAndX.class);
+        verify(tree, times(2)).send(reads.capture(), any(SmbComReadAndXResponse.class), eq(RequestParam.NO_RETRY));
+        for ( SmbComReadAndX read : reads.getAllValues() ) {
+            byte[] wire = new byte[128];
+            read.encode(wire, 0);
+            int maxCount = SMBUtil.readInt2(wire, 43);
+            int maxCountHigh = SMBUtil.readInt4(wire, 47);
+            assertEquals(0xFFFF - 70, ( maxCountHigh << 16 ) | maxCount);
         }
     }
 
