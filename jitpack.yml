@@ -24,4 +24,5 @@ before_install:
   - tar -xzf "$HOME/maven.tar.gz" -C "$HOME"
 
 install:
-  - $HOME/apache-maven-3.9.9/bin/mvn -B -ntp -DskipTests clean install
+  # JitPack has no release signing key for the Maven GPG plugin.
+  - $HOME/apache-maven-3.9.9/bin/mvn -B -ntp -DskipTests -Dgpg.skip=true clean install
