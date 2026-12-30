@@ -1,5 +1,12 @@
 # jcifs-ng
 
+> [!WARNING]
+> As some of you may have noticed, this project is no longer actively being maintained from my side.
+> I no longer have any own use for the library and do not find the time to properly support it.
+> I will be archiving this repository some time soon.
+> I suggest you have a look at the [codelibs/jcifs](https://github.com/codelibs/jcifs) downstream fork,
+> which seems more actively maintained and also contains some long-awaited feature enhancements.
+
 A cleaned-up and improved version of the jCIFS library
 
 Latest stable release:
