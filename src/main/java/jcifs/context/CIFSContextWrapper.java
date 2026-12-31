@@ -21,6 +21,8 @@ package jcifs.context;
 import java.net.MalformedURLException;
 import java.net.URLStreamHandler;
 
+import javax.net.SocketFactory;
+
 import jcifs.BufferCache;
 import jcifs.CIFSContext;
 import jcifs.CIFSException;
@@ -181,6 +183,12 @@ public class CIFSContextWrapper implements CIFSContext {
     @Override
     public SmbTransportPool getTransportPool () {
         return this.delegate.getTransportPool();
+    }
+
+
+    @Override
+    public SocketFactory getSocketFactory () {
+        return this.delegate.getSocketFactory();
     }
 
 

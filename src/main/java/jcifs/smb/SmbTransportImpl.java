@@ -421,7 +421,7 @@ class SmbTransportImpl extends Transport implements SmbTransportInternal, SmbCon
         CIFSContext tc = this.transportContext;
         Name calledName = new Name(tc.getConfig(), this.address.firstCalledName(), 0x20, null);
         do {
-            this.socket = new Socket();
+            this.socket = tc.getSocketFactory().createSocket();
             if ( this.localAddr != null )
                 this.socket.bind(new InetSocketAddress(this.localAddr, this.localPort));
             this.socket.connect(new InetSocketAddress(this.address.getHostAddress(), 139), tc.getConfig().getConnTimeout());
@@ -488,7 +488,7 @@ class SmbTransportImpl extends Transport implements SmbTransportInternal, SmbCon
                 if ( prt == 0 )
                     prt = DEFAULT_PORT; // 445
 
-                this.socket = new Socket();
+                this.socket = this.transportContext.getSocketFactory().createSocket();
                 if ( this.localAddr != null )
                     this.socket.bind(new InetSocketAddress(this.localAddr, this.localPort));
                 this.socket.connect(new InetSocketAddress(this.address.getHostAddress(), prt), this.transportContext.getConfig().getConnTimeout());

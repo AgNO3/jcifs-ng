@@ -19,9 +19,13 @@ package jcifs.tests;
 
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.MalformedURLException;
+import java.net.Socket;
 import java.net.URL;
 import java.util.Properties;
+
+import javax.net.SocketFactory;
 
 import jcifs.context.BaseContext;
 import org.hamcrest.CoreMatchers;
@@ -240,6 +244,52 @@ public class ContextConfigTest {
         }
 
 
+    }
+
+
+    @Test
+    public void testSocketFactory () throws CIFSException {
+        SocketFactory socketFactory = new SocketFactory() {
+
+            @Override
+            public Socket createSocket () throws IOException {
+                throw new IOException("Socket refused by the test factory");
+            }
+
+
+            @Override
+            public Socket createSocket ( String host, int port ) {
+                throw new UnsupportedOperationException();
+            }
+
+
+            @Override
+            public Socket createSocket ( String host, int port, InetAddress localHost, int localPort ) {
+                throw new UnsupportedOperationException();
+            }
+
+
+            @Override
+            public Socket createSocket ( InetAddress host, int port ) {
+                throw new UnsupportedOperationException();
+            }
+
+
+            @Override
+            public Socket createSocket ( InetAddress address, int port, InetAddress localAddress, int localPort ) {
+                throw new UnsupportedOperationException();
+            }
+        };
+        CIFSContext context = new BaseContext(new PropertyConfiguration(new Properties()), socketFactory).withAnonymousCredentials();
+        assertSame(socketFactory, context.getSocketFactory());
+
+        try ( SmbResource share = context.get("smb://127.0.0.1/share/") ) {
+            share.exists();
+            fail("exists() should have failed");
+        }
+        catch ( CIFSException e ) {
+            assertEquals("Socket refused by the test factory", e.getCause().getCause().getMessage());
+        }
     }
 
 }

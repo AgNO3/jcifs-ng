@@ -20,6 +20,8 @@ package jcifs;
 
 import java.net.URLStreamHandler;
 
+import javax.net.SocketFactory;
+
 
 /**
  * Encapsulation of client context
@@ -95,6 +97,12 @@ public interface CIFSContext {
      * @return the transport pool
      */
     SmbTransportPool getTransportPool ();
+
+
+    /**
+     * @return the factory creating the sockets of the SMB transports
+     */
+    SocketFactory getSocketFactory ();
 
 
     /**
