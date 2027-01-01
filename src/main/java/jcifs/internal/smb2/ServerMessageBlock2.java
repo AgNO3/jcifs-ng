@@ -589,15 +589,9 @@ public abstract class ServerMessageBlock2 implements CommonServerMessageBlock {
             // padding becomes part of signature if this is _PART_ of a compound chain
             len += pad8(bufferIndex);
         }
-        else if ( compound && this.nextCommand == 0 && this.readSize > 0 ) {
-            // TODO: only apply this for actual compound chains, or is this correct for single responses, too?
-            // 3.2.5.1.9 Handling Compounded Responses
-            // The final response in the compounded response chain will have NextCommand equal to 0,
-            // and it MUST be processed as an individual message of a size equal to the number of bytes
-            // remaining in this receive.
-            int rem = this.readSize - this.length;
-            len += rem;
-        }
+        // MS-SMB2 3.1.5.1: the signature covers the whole message as received, which a server may make longer than
+        // the structures in it. readSize is NextCommand, or whatever remains of the receive for the last message.
+        len = Math.max(len, this.readSize);
 
         haveResponse(buffer, start, len);
 

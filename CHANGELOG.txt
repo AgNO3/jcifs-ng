@@ -1,3 +1,7 @@
+jcifs-ng 2.1.11
+- [SECURITY] Fix logic error skipping SMB response signature validation (GHSA-qjfq-rx2v-2xqj, thanks to Eurico Nicacio)
+- Bump bouncycastle version
+
 jcifs-ng 2.1.10
 - Update dependencies, compatibility with latest BouncyCastle (#345,#342,#344)
 
