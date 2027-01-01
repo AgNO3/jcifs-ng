@@ -971,6 +971,10 @@ class SmbTransportImpl extends Transport implements SmbTransportInternal, SmbCon
 
         CommonServerMessageBlockRequest curHead = request;
 
+        // Samba 3.6.5 signs compound SMB 2.0.2 replies incorrectly. Send each command
+        // separately on signed sessions so every reply can still be verified.
+        boolean splitSigned202 = this.selectedDialect == DialectVersion.SMB202 && request.getDigest() != null;
+
         int maxSize = getContext().getConfig().getMaximumBufferSize();
         if ( this.largeMtu ) {
             maxSize = Math.max(maxSize, 16 * 1024 * 1024);
@@ -1005,7 +1009,8 @@ class SmbTransportImpl extends Transport implements SmbTransportInternal, SmbCon
                     log.trace(
                         String.format("%s costs %d avail %d (%s)", chain.getClass().getName(), cost, this.credits.availablePermits(), this.name));
                 }
-                if ( ( next == null || chain.allowChain(next) ) && totalSize + size < maxSize && this.credits.tryAcquire(cost) ) {
+                boolean canChain = next == null || ( !splitSigned202 && chain.allowChain(next) );
+                if ( canChain && totalSize + size < maxSize && this.credits.tryAcquire(cost) ) {
                     if ( this.largeMtu && cost > 1 ) {
                         if ( chain instanceof ServerMessageBlock2 ) {
                             ( (ServerMessageBlock2) chain ).setCreditCharge(cost);
@@ -1094,17 +1099,25 @@ class SmbTransportImpl extends Transport implements SmbTransportInternal, SmbCon
             }
             resp = super.sendrecv(curHead, resp, params);
 
-            if ( !checkStatus(curHead, resp) ) {
-                if ( log.isDebugEnabled() ) {
-                    log.debug("Breaking on error " + resp);
+            try {
+                if ( !checkStatus(curHead, resp) ) {
+                    if ( log.isDebugEnabled() ) {
+                        log.debug("Breaking on error " + resp);
+                    }
+                    break;
                 }
-                break;
+            }
+            catch ( DfsReferral redirect ) {
+                // DFS retries the same CREATE at the target. Restore its unsent tail.
+                if ( curHead instanceof ServerMessageBlock2 && nextHead instanceof ServerMessageBlock2 ) {
+                    ( (ServerMessageBlock2) curHead ).chain((ServerMessageBlock2) nextHead);
+                }
+                throw redirect;
             }
 
             if ( nextHead != null ) {
-                // prepare remaining
-                // (e.g. set session/tree/fileid returned by the previous requests)
-                resp.prepare(nextHead);
+                // After multiple splits, CLOSE still needs the file ID from the original CREATE.
+                response.prepare(nextHead);
             }
             curHead = nextHead;
         }
