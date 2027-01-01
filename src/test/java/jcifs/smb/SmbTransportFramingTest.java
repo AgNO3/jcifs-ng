@@ -17,7 +17,9 @@
  */
 package jcifs.smb;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -34,6 +36,7 @@ import org.junit.Test;
 
 import jcifs.CIFSContext;
 import jcifs.Configuration;
+import jcifs.internal.SMBProtocolDecodingException;
 import jcifs.internal.SmbNegotiationResponse;
 import jcifs.internal.smb1.com.SmbComReadAndX;
 import jcifs.internal.smb1.com.SmbComReadAndXResponse;
@@ -41,6 +44,7 @@ import jcifs.internal.smb2.Smb2Constants;
 import jcifs.internal.smb2.Smb2EchoRequest;
 import jcifs.internal.smb2.Smb2EchoResponse;
 import jcifs.internal.smb2.Smb2SigningDigest;
+import jcifs.internal.smb2.session.Smb2SessionSetupResponse;
 import jcifs.util.Encdec;
 
 /** Exercise receive framing with late replies and fragmented socket input. */
@@ -313,5 +317,54 @@ public class SmbTransportFramingTest {
         finally {
             transport.release();
         }
+    }
+
+    private static byte[] sessionReply ( int size, int offset, int length ) {
+        byte[] reply = frame(size, 1, true);
+        Encdec.enc_uint16le((short) 64, reply, 4 + 4);
+        Encdec.enc_uint16le((short) 1, reply, 4 + 12);
+        Encdec.enc_uint32le(1, reply, 4 + 16);
+        Encdec.enc_uint16le((short) 9, reply, 4 + 64);
+        Encdec.enc_uint16le((short) offset, reply, 4 + 68);
+        Encdec.enc_uint16le((short) length, reply, 4 + 70);
+        return reply;
+    }
+
+    @Test
+    public void signedSessionWithoutTokenRetainsAllWireBytes () throws Exception {
+        Smb2SigningDigest digest = new Smb2SigningDigest(new byte[16], Smb2Constants.SMB2_DIALECT_0210, null);
+        for ( int size : new int[] { 72, 80 } ) {
+            byte[] reply = sessionReply(size, 0, 0);
+            digest.sign(reply, 4, size, null, null);
+            Smb2SessionSetupResponse response = new Smb2SessionSetupResponse(mock(Configuration.class));
+            response.retainPayload();
+            response.setReadSize(size);
+            assertEquals(size, response.decode(reply, 4));
+            assertEquals(0, response.getBlob().length);
+            response.setDigest(digest);
+            byte[] payload = response.getRawPayload();
+            assertEquals(size, payload.length);
+            assertTrue(response.verifySignature(payload, 0, payload.length));
+        }
+    }
+
+    @Test
+    public void sessionTokenAfterPaddingCountsPaddingOnce () throws Exception {
+        byte[] reply = sessionReply(82, 80, 2);
+        reply[84] = 11;
+        reply[85] = 12;
+        Smb2SessionSetupResponse response = new Smb2SessionSetupResponse(mock(Configuration.class));
+        assertEquals(82, response.decode(reply, 4));
+        assertArrayEquals(new byte[] { 11, 12 }, response.getBlob());
+    }
+
+    @Test(expected = SMBProtocolDecodingException.class)
+    public void sessionTokenCannotOverlapFixedFields () throws Exception {
+        new Smb2SessionSetupResponse(mock(Configuration.class)).decode(sessionReply(80, 70, 2), 4);
+    }
+
+    @Test(expected = SMBProtocolDecodingException.class)
+    public void sessionTokenCannotExtendPastReply () throws Exception {
+        new Smb2SessionSetupResponse(mock(Configuration.class)).decode(sessionReply(80, 78, 4), 4);
     }
 }
