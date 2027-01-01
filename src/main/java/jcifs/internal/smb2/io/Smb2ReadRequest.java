@@ -59,6 +59,7 @@ public class Smb2ReadRequest extends ServerMessageBlock2Request<Smb2ReadResponse
     private int minimumCount;
     private int channel;
     private int remainingBytes;
+    private boolean allowCreditAdjustment;
 
 
     /**
@@ -78,6 +79,15 @@ public class Smb2ReadRequest extends ServerMessageBlock2Request<Smb2ReadResponse
     @Override
     protected Smb2ReadResponse createResponse ( CIFSContext tc, ServerMessageBlock2Request<Smb2ReadResponse> req ) {
         return new Smb2ReadResponse(tc.getConfig(), this.outputBuffer, this.outputBufferOffset);
+    }
+
+
+    @Override
+    public int getCreditCost () {
+        if ( this.readLength <= 0 ) {
+            return 1;
+        }
+        return ( this.readLength - 1 ) / 65536 + 1;
     }
 
 
@@ -116,6 +126,35 @@ public class Smb2ReadRequest extends ServerMessageBlock2Request<Smb2ReadResponse
      */
     public void setReadLength ( int readLength ) {
         this.readLength = readLength;
+    }
+
+
+    /**
+     * Allow the transport to shorten this regular-file read to its available
+     * credit window. The caller must accept a short read and advance by the
+     * number of bytes actually returned. Disabled for other READ users.
+     *
+     * @param allow whether credit-based shortening is allowed
+     */
+    public void setAllowCreditAdjustment ( boolean allow ) {
+        this.allowCreditAdjustment = allow;
+    }
+
+
+    /** @return whether this read can safely be shortened to one credit */
+    public boolean isCreditAdjustmentAllowed () {
+        return this.allowCreditAdjustment && this.minimumCount == 0 && this.channel == SMB2_CHANNEL_NONE && this.readFlags == 0;
+    }
+
+
+    /**
+     * Limit the wire length after the transport has reserved credits, before
+     * credit charging and message-ID allocation.
+     *
+     * @param credits number of credits reserved for this request (at least one)
+     */
+    public void adjustReadLength ( int credits ) {
+        this.readLength = (int) Math.min(this.readLength, credits * 65536L);
     }
 
 
@@ -190,6 +229,14 @@ public class Smb2ReadRequest extends ServerMessageBlock2Request<Smb2ReadResponse
         // one byte in buffer must be zero
         dst[ dstIndex ] = 0;
         dstIndex += 1;
+
+        // pad to 8 byte boundary to match size()
+        int total = dstIndex - start + Smb2Constants.SMB2_HEADER_LENGTH;
+        int aligned = size8(total);
+        int pad = aligned - total;
+        for ( int i = 0; i < pad; i++ ) {
+            dst[ dstIndex++ ] = (byte) 0;
+        }
 
         return dstIndex - start;
     }
