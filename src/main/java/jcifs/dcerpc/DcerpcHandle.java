@@ -295,6 +295,8 @@ public abstract class DcerpcHandle implements DcerpcConstants, AutoCloseable {
         int tot = buf.getLength() - 24;
         while ( off < tot ) {
             int fragSize = tot - off;
+            // MS-RPCE 2.2.2.6 includes this fragment and all following stub data.
+            msg.alloc_hint = fragSize;
             if ( ( 24 + fragSize ) > this.max_xmit ) {
                 // need fragementation
                 msg.flags &= ~DCERPC_LAST_FRAG;
@@ -302,7 +304,6 @@ public abstract class DcerpcHandle implements DcerpcConstants, AutoCloseable {
             }
             else {
                 msg.flags |= DCERPC_LAST_FRAG;
-                msg.alloc_hint = fragSize;
             }
 
             msg.length = 24 + fragSize;

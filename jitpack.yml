@@ -1,0 +1,28 @@
+# Copyright 2026 Courville Software
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+jdk:
+  - openjdk17
+
+# Avoid the broken distribution URL in JitPack's generated wrapper.
+# Keep Maven outside the source tree scanned by Apache RAT.
+before_install:
+  - curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.9/apache-maven-3.9.9-bin.tar.gz -o "$HOME/maven.tar.gz"
+  - echo "a555254d6b53d267965a3404ecb14e53c3827c09c3b94b5678835887ab404556bfaf78dcfe03ba76fa2508649dca8531c74bca4d5846513522404d48e8c4ac8b  $HOME/maven.tar.gz" | sha512sum -c -
+  - tar -xzf "$HOME/maven.tar.gz" -C "$HOME"
+
+install:
+  # JitPack has no release signing key for the Maven GPG plugin.
+  - $HOME/apache-maven-3.9.9/bin/mvn -B -ntp -DskipTests -Dgpg.skip=true clean install

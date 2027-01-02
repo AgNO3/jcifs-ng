@@ -143,7 +143,8 @@ public class SmbFileInputStream extends InputStream {
 
         if ( th.hasCapability(SmbConstants.CAP_LARGE_READX) ) {
             this.largeReadX = true;
-            this.readSizeFile = Math.min(th.getConfig().getReceiveBufferSize() - 70, th.areSignaturesActive() ? 0xFFFF - 70 : 0xFFFFFF - 70);
+            // The SMB1 decoder uses 16-bit frame and data lengths even for unsigned replies.
+            this.readSizeFile = Math.min(th.getConfig().getReceiveBufferSize() - 70, 0xFFFF - 70);
             log.debug("Enabling LARGE_READX with " + this.readSizeFile);
         }
         else {
@@ -329,6 +330,7 @@ public class SmbFileInputStream extends InputStream {
                         Smb2ReadRequest request = new Smb2ReadRequest(th.getConfig(), fd.getFileId(), b, off);
                         request.setOffset(type == SmbConstants.TYPE_NAMED_PIPE ? 0 : this.fp);
                         request.setReadLength(r);
+                        request.setAllowCreditAdjustment(type == SmbConstants.TYPE_FILESYSTEM);
                         request.setRemainingBytes(len - r);
 
                         try {

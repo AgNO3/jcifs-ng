@@ -122,12 +122,13 @@ public abstract class DcerpcMessage extends NdrObject implements DcerpcConstants
             buf.enc_ndr_short(getOpnum());
         }
 
+        int stubStart = buf.getIndex();
         encode_in(buf);
         this.length = buf.getIndex() - start;
 
         if ( this.ptype == 0 ) {
+            this.alloc_hint = buf.getIndex() - stubStart;
             buf.setIndex(alloc_hint_index);
-            this.alloc_hint = this.length - alloc_hint_index;
             buf.enc_ndr_long(this.alloc_hint);
         }
 

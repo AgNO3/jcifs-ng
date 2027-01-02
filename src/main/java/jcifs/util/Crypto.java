@@ -169,7 +169,7 @@ public final class Crypto {
      * @see jcifs.util.Crypto#initProvider(Provider)
      * @return Provider
      */
-    public static Provider getProvider() {
+    public static synchronized Provider getProvider() {
         if (provider != null) {
             return provider;
         }
@@ -182,7 +182,7 @@ public final class Crypto {
      * @param customProvider
      * @throws Exception if Provider has already been initialized.
      */
-    public static void initProvider(Provider customProvider) throws CIFSUnsupportedCryptoException {
+    public static synchronized void initProvider(Provider customProvider) throws CIFSUnsupportedCryptoException {
         if (provider != null) {
             throw new CIFSUnsupportedCryptoException("Provider can't be re-initialized. Provider has already been initialized with "+ provider.getInfo());
         }
